@@ -80,12 +80,12 @@ jobs:
             echo "No RELEASE_KEYSTORE_BASE64 secret found; generating self-signed Lite keystore..."
             keytool -genkeypair -v \
               -keystore app/release.jks \
-              -alias antigemlite \
+              -alias antigem \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -storepass antigemlite123 \
-              -keypass antigemlite123 \
+              -storepass 123456 \
+              -keypass 123456 \
               -dname "CN=AntiGem Lite, OU=Lite, O=AntiGem, L=Kolkata, S=WB, C=IN"
           fi
 
