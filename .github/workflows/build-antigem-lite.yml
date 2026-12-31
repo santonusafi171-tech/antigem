@@ -60,6 +60,15 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # netcap/release.json needs the SHA-256 of the published Network Interceptor engine (checked by :app:checkNetcapPin).
+      # The upstream release workflow writes it; this step fetches the already-published netcap-v<version> files from
+      # antigem/antigem and writes the hashes (not committed, the file is only changed on the runner).
+      - name: Pin Network Interceptor engine hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NETCAP_REPO: antigem/antigem
+        run: bash scripts/netcap_release/netcap_release.sh pin
+
       - name: Prepare Keystore (for release build)
         if: ${{ inputs.build_type != 'debug' }}
         env:
