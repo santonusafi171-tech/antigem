@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.data.performance.LiteDeviceProfile
 import android.content.Context
 import android.system.Os
 import android.system.OsConstants
@@ -186,7 +187,8 @@ object TermuxRelocation {
         val first = pattern[0]
         require(pathPattern == null || pathPattern.size == n) { "the patterns must have the same length" }
         val pathFirst: Byte = pathPattern?.get(0) ?: 0
-        val buf = ByteArray(CHUNK + n - 1 + LOOKAHEAD)
+        val chunkSize = LiteDeviceProfile.relocationChunkBytes
+        val buf = ByteArray(chunkSize + n - 1 + LOOKAHEAD)
         RandomAccessFile(file, "r").use { raf ->
             var base = 0L // file offset of buf[0]
             var len = 0 // bytes in buf

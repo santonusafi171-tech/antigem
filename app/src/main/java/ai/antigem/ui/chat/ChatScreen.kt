@@ -2741,65 +2741,60 @@ fun ChatScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        if (!remoteSignIn) {
+                        Text(
+                            text = if (remoteSignIn) {
+                                L.chat.screen.n1OpenTheBrowserAndSign
+                            } else {
+                                "1. Tap Open Browser and sign in with Google.\n2. If returning to AntiGem gets stuck, copy the http://localhost:... address from Chrome and paste it below, then tap Finish."
+                            },
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = pastedCallback,
+                            onValueChange = { pastedCallback = it; callbackStatus = null },
+                            label = { Text("Paste http://localhost:... callback URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        callbackStatus?.let {
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = L.chat.screen.doYouWantToOpenYour,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = it,
+                                fontSize = 12.sp,
+                                color = if (it.startsWith("✓")) ai.antigem.theme.AppColors.success else Color.Red
                             )
-                        } else {
-                            Text(
-                                text = L.chat.screen.n1OpenTheBrowserAndSign,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = pastedCallback,
-                                onValueChange = { pastedCallback = it; callbackStatus = null },
-                                label = { Text("Address starting with http://localhost") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            callbackStatus?.let {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = it,
-                                    fontSize = 12.sp,
-                                    color = if (it.startsWith("✓")) ai.antigem.theme.AppColors.success else Color.Red
-                                )
-                            }
                         }
                     }
                 },
                 confirmButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (remoteSignIn) {
-                            Button(
-                                onClick = {
-                                    callbackBusy = true
-                                    callbackStatus = L.chat.screen.sendingToTheServer
-                                    viewModel.forwardLoginCallback(targetUrl, pastedCallback) { result ->
-                                        callbackBusy = false
-                                        result.fold(
-                                            {
-                                                callbackStatus = L.chat.screen.sentFinishingSignIn
-                                                viewModel.clearPendingLoginUrl()
-                                            },
-                                            { callbackStatus = "✗ ${it.message}" }
-                                        )
-                                    }
-                                },
-                                enabled = pastedCallback.isNotBlank() && !callbackBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
-                            ) {
-                                Text(L.chat.screen.finish, fontWeight = FontWeight.SemiBold)
-                            }
+                        Button(
+                            onClick = {
+                                callbackBusy = true
+                                callbackStatus = L.chat.screen.sendingToTheServer
+                                viewModel.forwardLoginCallback(targetUrl, pastedCallback) { result ->
+                                    callbackBusy = false
+                                    result.fold(
+                                        {
+                                            callbackStatus = L.chat.screen.sentFinishingSignIn
+                                            viewModel.clearPendingLoginUrl()
+                                        },
+                                        { callbackStatus = "✗ ${it.message}" }
+                                    )
+                                }
+                            },
+                            enabled = pastedCallback.isNotBlank() && !callbackBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                        ) {
+                            Text(L.chat.screen.finish, fontWeight = FontWeight.SemiBold)
                         }
                         Button(
                             onClick = {
+                                // Keep foreground service alive while switching to Chrome on 2 GB RAM devices
+                                runCatching { ai.antigem.data.service.AntiGemService.start(context.applicationContext, fromForeground = true) }
                                 try {
                                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2808,8 +2803,8 @@ fun ChatScreen(
                                 } catch (e: Exception) {
                                     android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
                                 }
-                                // a remote sign-in stays open for the paste step
-                                if (!remoteSignIn) viewModel.clearPendingLoginUrl()
+                                // Keep dialog open in both local & remote modes so user can paste localhost callback if needed;
+                                // startLoginPoll automatically closes it if auto-redirect succeeds.
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
                         ) {

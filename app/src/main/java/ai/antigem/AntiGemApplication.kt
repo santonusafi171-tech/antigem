@@ -3,6 +3,7 @@ package ai.antigem
 import android.app.Application
 import android.content.Context
 import ai.antigem.data.adb.AdbConnectManager
+import ai.antigem.data.performance.LiteDeviceProfile
 import ai.antigem.data.updater.PluginUpdateCheckWorker
 import ai.antigem.data.updater.UpdateCheckWorker
 import androidx.compose.ui.ComposeUiFlags
@@ -40,9 +41,9 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             .build()
         return coil.ImageLoader.Builder(this)
             .okHttpClient(client)
-            // decoded pictures kept for instant redraw: a share of the heap, not Coil's default quarter (with largeHeap
-            // that quarter of the large heap could hold well over 100 MB of chat screenshots)
-            .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(IMAGE_MEMORY_SHARE).build() }
+            .allowHardware(!LiteDeviceProfile.isLiteDevice)
+            // AntiGem Lite: cap decoded image cache to 6% on 2 GB RAM devices (15% otherwise)
+            .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(LiteDeviceProfile.imageMemoryShare).build() }
             .build()
     }
 
@@ -58,11 +59,13 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         @Suppress("DEPRECATION")
         val keep = when {
             // in the background and Android wants memory back
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> 0.25f
-            // the app's screen was just left: only other chats go (coming back must stay instant)
-            level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> 1f
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> if (LiteDeviceProfile.isLiteDevice) 0.10f else 0.25f
+            // the app's screen was just left: trim aggressively on 2 GB RAM so Chrome OAuth doesn't OOM-kill us
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> if (LiteDeviceProfile.isLiteDevice) 0.25f else 1f
             // on screen, but the phone is running low
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> 0.5f
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> if (LiteDeviceProfile.isLiteDevice) 0.20f else 0.5f
+            // AntiGem Lite: start trimming early at RUNNING_MODERATE on 2 GB RAM devices
+            LiteDeviceProfile.isLiteDevice && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> 0.35f
             else -> return
         }
         ai.antigem.ui.chat.ChatFeedCache.trimToCurrent()
@@ -103,6 +106,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         androidx.compose.foundation.ComposeFoundationFlags.isSmartSelectionEnabled = false
         super.onCreate()
         if (pdfWorker) return
+        // Detect 2 GB RAM devices early so all caches and startup tasks use Lite limits
+        LiteDeviceProfile.init(this)
         // a crash opens the crash screen (with the report) instead of the app just vanishing
         ai.antigem.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below
@@ -148,15 +153,17 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.remote.core.hubws.HubTransport.init(this)
         // where chat pictures that arrive as data are kept as files (its trim runs in the background)
         ai.antigem.data.media.InlineMediaStore.init(this)
-        // picture pets (pet packs): the list loads in the background; power state for their still frames
-        ai.antigem.ui.components.pet.pack.PetPacks.init(this)
-        ai.antigem.ui.components.pet.pack.PetStore.init(this)
-        ai.antigem.ui.components.pet.pack.PackPower.start(this)
+        // AntiGem Lite: skip eager Pet Engine loading on 2 GB RAM devices to prevent startup OOM
+        if (!LiteDeviceProfile.isLiteDevice) {
+            ai.antigem.ui.components.pet.pack.PetPacks.init(this)
+            ai.antigem.ui.components.pet.pack.PetStore.init(this)
+            ai.antigem.ui.components.pet.pack.PackPower.start(this)
+        }
         UpdateCheckWorker.schedule(this)
         PluginUpdateCheckWorker.schedule(this)
         // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread
         ai.antigem.data.miniapps.MiniAppScheduler.rearmAsync(this)
-        Thread { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) }.start()
+        if (!LiteDeviceProfile.isLiteDevice) Thread { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) }.start()
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         AdbConnectManager.init(this)
         // ADB / Shizuku / root: which one Android Automation uses, and Shizuku's binder listeners

@@ -676,8 +676,8 @@ class AgyChatBackend(
         loginPollJob?.cancel()
         loginPollJob = backendScope.launch {
                 val startTime = System.currentTimeMillis()
-                // a remote hub needs time for the user to paste the redirect address
-                val maxWaitMs = if (AuthPreferences.currentRemoteMode) 420_000L else 120_000L
+                // Allow 7 minutes in both local and remote modes so 2 GB RAM devices never time out mid-OAuth
+                val maxWaitMs = 420_000L
                 while (isActive && System.currentTimeMillis() - startTime < maxWaitMs) {
                     delay(800)
 

@@ -51,7 +51,7 @@ class ChatWebViewCache(context: Context) {
     private val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
 
     /** Parked views kept for this phone: [MAX_PARKED] with a large heap of 512 MB or more, half that below it. */
-    private val maxParked = activityManager?.let { if (it.isLowRamDevice || it.largeMemoryClass < 512) MAX_PARKED / 2 else MAX_PARKED } ?: MAX_PARKED
+    private val maxParked = if (ai.antigem.data.performance.LiteDeviceProfile.isLiteDevice) ai.antigem.data.performance.LiteDeviceProfile.maxParkedWebViews else (activityManager?.let { if (it.isLowRamDevice || it.largeMemoryClass < 512) MAX_PARKED / 2 else MAX_PARKED } ?: MAX_PARKED)
 
     /** Access order: the first entries are the least recently seen. */
     private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
@@ -70,7 +70,7 @@ class ChatWebViewCache(context: Context) {
      * At most [maxPinned]; access order, the first is the least recently shown.
      */
     private val pins = LinkedHashMap<String, androidx.compose.ui.layout.PinnableContainer.PinnedHandle>(4, 0.75f, true)
-    private val maxPinned = if (activityManager?.isLowRamDevice == true) 1 else MAX_PINNED
+    private val maxPinned = if (ai.antigem.data.performance.LiteDeviceProfile.isLiteDevice) ai.antigem.data.performance.LiteDeviceProfile.maxPinnedWebViews else if (activityManager?.isLowRamDevice == true) 1 else MAX_PINNED
 
     /** Pins the chat item of [slot] in its list (see [pins]); the least recently shown pin beyond [maxPinned] goes. */
     fun pin(slot: String, container: androidx.compose.ui.layout.PinnableContainer): androidx.compose.ui.layout.PinnableContainer.PinnedHandle? {

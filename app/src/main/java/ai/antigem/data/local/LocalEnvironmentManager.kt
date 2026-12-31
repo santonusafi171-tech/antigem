@@ -13,7 +13,9 @@ import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import ai.antigem.R
+import ai.antigem.data.performance.LiteDeviceProfile
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.service.AntiGemService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -147,7 +149,7 @@ object LocalEnvironmentManager {
     fun log(message: String) {
         Log.d(TAG, message)
         val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-        _installerLogs.value = (_installerLogs.value + "[$time] $message").takeLast(600)
+        _installerLogs.value = (_installerLogs.value + "[$time] $message").takeLast(LiteDeviceProfile.maxInstallerLogs)
     }
 
     fun clearLogs() {
@@ -945,7 +947,7 @@ object LocalEnvironmentManager {
                             var bytesReadTotal = 0L
                             val startTime = System.currentTimeMillis()
 
-                            val buffer = ByteArray(64 * 1024)
+                            val buffer = ByteArray(LiteDeviceProfile.streamBufferBytes)
                             val sha256 = java.security.MessageDigest.getInstance("SHA-256")
                             FileOutputStream(tempZipFile).use { outStream ->
                                 body.byteStream().use { inStream ->
@@ -1394,7 +1396,7 @@ object LocalEnvironmentManager {
                         }
 
                         extractedCount++
-                        if (extractedCount % 20 == 0 || extractedCount == totalEntries) {
+                        if (extractedCount % LiteDeviceProfile.extractUiStride == 0 || extractedCount == totalEntries) {
                             val fraction = (extractedCount.toFloat() / totalEntries.toFloat()).coerceIn(0.05f, 0.95f)
                             _installerState.value = LocalInstallerState.Extracting(
                                 extractedFilesCount = extractedCount,
@@ -1438,6 +1440,9 @@ object LocalEnvironmentManager {
                 }
             }
 
+            // AntiGem Lite: reclaim heap between extraction and binary relocation on 2 GB RAM devices
+            LiteDeviceProfile.reclaimBetweenPhases()
+
             // Termux files are built for com.termux: rewrite them for this app's package name (same length)
             TermuxRelocation.targetPackage(appContext)?.let { pkg ->
                 log("Adapting Termux files for $pkg...")
@@ -1458,8 +1463,9 @@ object LocalEnvironmentManager {
                 log("✓ Adapted ${usr.patchedFiles + home.patchedFiles} files and ${usr.links + home.links} symlinks (${usr.files + home.files} files checked)")
             }
 
-            // Clean up downloaded zip
+            // Clean up downloaded zip and reclaim heap before shell configuration
             tempZipFile.delete()
+            LiteDeviceProfile.reclaimBetweenPhases()
 
             // STEP 3: Configure Shell Profiles & Environment
             log("Configuring shell paths and directory permissions...")
@@ -2687,7 +2693,28 @@ All files created here persist inside the application.
             if (source == BootstrapSource.Official) "Termux" else L.local.environmentManager.localArchive)
         if (!_installerState.compareAndSet(previous, starting)) return
         retrySource = source
-        managerScope.launch { installLocalEnvironment(context.applicationContext, authPreferences, source) }
+        val appContext = context.applicationContext
+        // Keep Android LMK / ColorOS from killing Termux bootstrap mid-setup on 2 GB RAM devices
+        runCatching { AntiGemService.start(appContext, fromForeground = true) }
+        managerScope.launch {
+            try {
+                installLocalEnvironment(appContext, authPreferences, source)
+            } catch (oom: OutOfMemoryError) {
+                Log.e(TAG, "Termux setup hit OutOfMemoryError on low-RAM device", oom)
+                LiteDeviceProfile.reclaimBetweenPhases()
+                val msg = "Low memory during Termux setup. Close background apps and tap Retry."
+                log("❌ $msg")
+                updateInstallNotification(appContext, L.local.environmentManager.installationFailed, msg, -2, ongoing = false, force = true)
+                _installerState.value = LocalInstallerState.Error(errorMessage = msg, canRetry = true)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                Log.e(TAG, "Unexpected error during Termux setup: ${t.message}", t)
+                val msg = t.message ?: "Unexpected error during Termux setup"
+                log("❌ $msg")
+                updateInstallNotification(appContext, L.local.environmentManager.installationFailed, msg, -2, ongoing = false, force = true)
+                _installerState.value = LocalInstallerState.Error(errorMessage = msg, canRetry = true)
+            }
+        }
     }
 
     fun launchReset(
